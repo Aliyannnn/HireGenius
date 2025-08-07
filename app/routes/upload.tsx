@@ -1,16 +1,16 @@
-import {type FormEvent, useState} from 'react'
+import { type FormEvent, useState } from 'react';
 import Navbar from "~/components/Navbar";
 import FileUploader from "~/components/FileUploader";
-import {usePuterStore} from "~/lib/puter";
-import {useNavigate} from "react-router";
-import {convertPdfToImage} from "~/lib/pdf2img";
-import {generateUUID} from "~/lib/utils";
-import {prepareInstructions} from "../../constants";
+import { usePuterStore } from "~/lib/puter";
+import { useNavigate } from "react-router";
+import { convertPdfToImage } from "~/lib/pdf2img";
+import { generateUUID } from "~/lib/utils";
+import { prepareInstructions } from "../../constants";
 
 export const meta = () => ([
     { title: 'HireGenius | Upload' },
     { name: 'description', content: 'Upload the resume and other details' },
-])
+]);
 
 const Upload = () => {
     const { auth, isLoading, fs, ai, kv } = usePuterStore();
@@ -19,24 +19,40 @@ const Upload = () => {
     const [statusText, setStatusText] = useState('');
     const [file, setFile] = useState<File | null>(null);
 
-    const handleFileSelect = (file: File | null) => {
-        setFile(file)
-    }
+    // Inline validation error states
+    const [companyError, setCompanyError] = useState('');
+    const [jobTitleError, setJobTitleError] = useState('');
+    const [fileError, setFileError] = useState('');
 
-    const handleAnalyze = async ({ companyName, jobTitle, jobDescription, file }: { companyName: string, jobTitle: string, jobDescription: string, file: File  }) => {
+    const handleFileSelect = (file: File | null) => {
+        setFile(file);
+        if (file) setFileError('');
+    };
+
+    const handleAnalyze = async ({
+        companyName,
+        jobTitle,
+        jobDescription,
+        file
+    }: {
+        companyName: string,
+        jobTitle: string,
+        jobDescription: string,
+        file: File
+    }) => {
         setIsProcessing(true);
 
         setStatusText('Uploading the file...');
         const uploadedFile = await fs.upload([file]);
-        if(!uploadedFile) return setStatusText('Error: Failed to upload file');
+        if (!uploadedFile) return setStatusText('Error: Failed to upload file');
 
         setStatusText('Converting to image...');
         const imageFile = await convertPdfToImage(file);
-        if(!imageFile.file) return setStatusText('Error: Failed to convert PDF to image');
+        if (!imageFile.file) return setStatusText('Error: Failed to convert PDF to image');
 
         setStatusText('Uploading the image...');
         const uploadedImage = await fs.upload([imageFile.file]);
-        if(!uploadedImage) return setStatusText('Error: Failed to upload image');
+        if (!uploadedImage) return setStatusText('Error: Failed to upload image');
 
         setStatusText('Preparing data...');
         const uuid = generateUUID();
@@ -44,17 +60,18 @@ const Upload = () => {
             id: uuid,
             resumePath: uploadedFile.path,
             imagePath: uploadedImage.path,
-            companyName, jobTitle, jobDescription,
+            companyName,
+            jobTitle,
+            jobDescription,
             feedback: '',
-        }
+        };
         await kv.set(`resume:${uuid}`, JSON.stringify(data));
 
         setStatusText('Analyzing...');
-
         const feedback = await ai.feedback(
             uploadedFile.path,
             prepareInstructions({ jobTitle, jobDescription })
-        )
+        );
         if (!feedback) return setStatusText('Error: Failed to analyze resume');
 
         const feedbackText = typeof feedback.message.content === 'string'
@@ -66,22 +83,46 @@ const Upload = () => {
         setStatusText('Analysis complete, redirecting...');
         console.log(data);
         navigate(`/resume/${uuid}`);
-    }
+    };
 
     const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
         e.preventDefault();
+
         const form = e.currentTarget.closest('form');
-        if(!form) return;
+        if (!form) return;
+
         const formData = new FormData(form);
+        const companyName = formData.get('company-name')?.toString().trim() || '';
+        const jobTitle = formData.get('job-title')?.toString().trim() || '';
+        const jobDescription = formData.get('job-description')?.toString().trim() || '';
 
-        const companyName = formData.get('company-name') as string;
-        const jobTitle = formData.get('job-title') as string;
-        const jobDescription = formData.get('job-description') as string;
+        let hasError = false;
 
-        if(!file) return;
+        // Reset errors
+        setCompanyError('');
+        setJobTitleError('');
+        setFileError('');
+        setStatusText('');
+
+        if (!companyName) {
+            setCompanyError('Company name is required');
+            hasError = true;
+        }
+
+        if (!jobTitle) {
+            setJobTitleError('Job title is required');
+            hasError = true;
+        }
+
+        if (!file) {
+            setFileError('Resume file is required');
+            hasError = true;
+        }
+
+        if (hasError || !file) return;
 
         handleAnalyze({ companyName, jobTitle, jobDescription, file });
-    }
+    };
 
     return (
         <main className="bg-[url('/images/bg-main.svg')] bg-cover">
@@ -98,24 +139,51 @@ const Upload = () => {
                     ) : (
                         <h2>Drop your resume for an ATS score and improvement tips</h2>
                     )}
+
                     {!isProcessing && (
                         <form id="upload-form" onSubmit={handleSubmit} className="flex flex-col gap-4 mt-8">
                             <div className="form-div">
                                 <label htmlFor="company-name">Company Name</label>
-                                <input type="text" name="company-name" placeholder="Company Name" id="company-name" />
+                                <input
+                                    type="text"
+                                    name="company-name"
+                                    placeholder="Company Name"
+                                    id="company-name"
+                                />
+                                {companyError && (
+                                    <p className="text-red-500 text-sm mt-1">{companyError}</p>
+                                )}
                             </div>
+
                             <div className="form-div">
                                 <label htmlFor="job-title">Job Title</label>
-                                <input type="text" name="job-title" placeholder="Job Title" id="job-title" />
+                                <input
+                                    type="text"
+                                    name="job-title"
+                                    placeholder="Job Title"
+                                    id="job-title"
+                                />
+                                {jobTitleError && (
+                                    <p className="text-red-500 text-sm mt-1">{jobTitleError}</p>
+                                )}
                             </div>
+
                             <div className="form-div">
                                 <label htmlFor="job-description">Job Description</label>
-                                <textarea rows={5} name="job-description" placeholder="Job Description" id="job-description" />
+                                <textarea
+                                    rows={5}
+                                    name="job-description"
+                                    placeholder="Job Description"
+                                    id="job-description"
+                                />
                             </div>
 
                             <div className="form-div">
                                 <label htmlFor="uploader">Upload Resume</label>
                                 <FileUploader onFileSelect={handleFileSelect} />
+                                {fileError && (
+                                    <p className="text-red-500 text-sm mt-1">{fileError}</p>
+                                )}
                             </div>
 
                             <button className="primary-button" type="submit">
@@ -126,6 +194,7 @@ const Upload = () => {
                 </div>
             </section>
         </main>
-    )
-}
-export default Upload
+    );
+};
+
+export default Upload;
